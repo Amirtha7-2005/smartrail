@@ -290,14 +290,28 @@
             font-weight: bold;
             color: #667eea;
         }
+
+        .demo-notice {
+            background: linear-gradient(135deg, #e3f2fd, #bbdefb);
+            padding: 1rem;
+            border-radius: 10px;
+            margin: 1rem 0;
+            font-size: 0.85rem;
+            color: #0d47a1;
+            border: 1px solid #2196f3;
+        }
     </style>
 </head>
 <body>
     <div class="container">
         <div class="logo">🚂 Smart Rail Crossing</div>
         
-        <div id="connectionStatus" class="connection-status disconnected">
-            🔴 Connecting to server...
+        <div id="connectionStatus" class="connection-status connected">
+            🟢 Connected (Demo Mode)
+        </div>
+
+        <div class="demo-notice">
+            ℹ️ <strong>Demo Version:</strong> This is a standalone simulation. All data is stored locally in your browser.
         </div>
         
         <div class="qr-info">
@@ -338,19 +352,19 @@
         </button>
         
         <div class="notifications" id="notifications">
-            <div class="notification">
-                <strong>📋 System Status:</strong> Connecting to Smart Rail server...
+            <div class="notification success">
+                <strong>📋 System Status:</strong> Smart Rail Demo System Ready
             </div>
         </div>
         
-        <!-- Prototype Admin Controls -->
+        <!-- Demo Admin Controls -->
         <div class="admin-controls">
-            <div class="admin-title">🔧 SERVER CONTROLS (Connected to Node.js)</div>
+            <div class="admin-title">🔧 DEMO CONTROLS (Local Simulation)</div>
             <button class="admin-button" onclick="simulateTrainApproaching()">
-                🚂 Simulate Train Approaching (5km)
+                🚂 Simulate Train Approaching
             </button>
             <button class="admin-button" onclick="simulateTrainPassed()">
-                ✅ Simulate Train Passed (Clear)
+                ✅ Simulate Train Passed
             </button>
             <button class="admin-button" onclick="refreshStatus()">
                 🔄 Refresh Status
@@ -362,52 +376,50 @@
     </div>
 
     <script>
-        let gateStatus = 'OPEN';
-        let isConnected = false;
-        let isRegistered = false;
-        let pollInterval;
-        
+        // Local state management for demo
+        let appState = {
+            gateStatus: 'OPEN',
+            isConnected: true,
+            registeredUsers: [],
+            notifications: [],
+            lastUpdate: new Date()
+        };
+
+        // Load saved data from localStorage on page load
+        function loadSavedData() {
+            const saved = JSON.parse(localStorage.getItem('smartRailDemo') || '{}');
+            if (saved.registeredUsers) {
+                appState.registeredUsers = saved.registeredUsers;
+            }
+            if (saved.gateStatus) {
+                appState.gateStatus = saved.gateStatus;
+            }
+        }
+
+        // Save data to localStorage
+        function saveData() {
+            localStorage.setItem('smartRailDemo', JSON.stringify({
+                registeredUsers: appState.registeredUsers,
+                gateStatus: appState.gateStatus,
+                lastSaved: new Date().toISOString()
+            }));
+        }
+
         // Initialize the application
         window.onload = function() {
-            checkServerConnection();
-            startPolling();
+            loadSavedData();
+            updateGateStatus(appState.gateStatus);
+            updateStats(appState.registeredUsers.length, new Date());
+            addNotification('🟢 Smart Rail Demo System Initialized', 'success');
+            
+            // Check if user was previously registered
+            const userPhone = localStorage.getItem('userRegisteredPhone');
+            if (userPhone) {
+                document.getElementById('userStatus').style.display = 'block';
+                document.getElementById('registerBtn').textContent = '✅ Registered!';
+            }
         };
-        
-        // Check server connection
-        async function checkServerConnection() {
-            try {
-                const response = await fetch('/api/gate-status');
-                const data = await response.json();
-                
-                if (response.ok) {
-                    isConnected = true;
-                    updateConnectionStatus(true);
-                    updateGateStatus(data.status);
-                    updateStats(data.registeredUsers, new Date());
-                    addNotification('🟢 Connected to Smart Rail server', 'success');
-                } else {
-                    throw new Error('Server responded with error');
-                }
-            } catch (error) {
-                isConnected = false;
-                updateConnectionStatus(false);
-                addNotification('🔴 Failed to connect to server. Please check if the Node.js server is running on port 3000.', 'error');
-                console.error('Connection error:', error);
-            }
-        }
-        
-        // Update connection status display
-        function updateConnectionStatus(connected) {
-            const statusElement = document.getElementById('connectionStatus');
-            if (connected) {
-                statusElement.className = 'connection-status connected';
-                statusElement.innerHTML = '🟢 Connected to server';
-            } else {
-                statusElement.className = 'connection-status disconnected';
-                statusElement.innerHTML = '🔴 Server disconnected';
-            }
-        }
-        
+
         // Add notification to the UI
         function addNotification(message, type = 'info') {
             const notifications = document.getElementById('notifications');
@@ -429,11 +441,18 @@
             while (notifications.children.length > 15) {
                 notifications.removeChild(notifications.lastChild);
             }
+
+            // Store notification
+            appState.notifications.unshift({
+                message,
+                type,
+                timestamp: new Date().toISOString()
+            });
         }
-        
+
         // Update gate status display
         function updateGateStatus(status) {
-            gateStatus = status;
+            appState.gateStatus = status;
             const statusElement = document.getElementById('gateStatus');
             
             if (status === 'OPEN') {
@@ -443,22 +462,19 @@
                 statusElement.className = 'gate-status gate-closed';
                 statusElement.innerHTML = '🔴 Gate is CLOSED - Train Approaching!';
             }
+            
+            saveData();
         }
-        
+
         // Update statistics display
         function updateStats(userCount, timestamp) {
             document.getElementById('userCount').textContent = userCount || '0';
             document.getElementById('lastUpdate').textContent = timestamp ? 
                 new Date(timestamp).toLocaleTimeString() : '--:--';
         }
-        
-        // Register user with server
-        async function registerUser() {
-            if (!isConnected) {
-                addNotification('Cannot register - server is not connected!', 'error');
-                return;
-            }
-            
+
+        // Register user (local storage simulation)
+        function registerUser() {
             const phone = document.getElementById('phone').value.trim();
             const email = document.getElementById('email').value.trim();
             const registerBtn = document.getElementById('registerBtn');
@@ -474,166 +490,112 @@
                 addNotification('Please enter a valid phone number!', 'error');
                 return;
             }
+
+            // Check if already registered
+            const existingUser = appState.registeredUsers.find(user => user.phone === phone);
+            if (existingUser) {
+                addNotification('Phone number already registered!', 'warning');
+                return;
+            }
             
             // Show loading state
             registerBtn.classList.add('loading');
             registerBtn.disabled = true;
             registerBtn.textContent = 'Registering...';
             
-            try {
-                const response = await fetch('/api/register', {
-                    method: 'POST',
-                    headers: {
-                        'Content-Type': 'application/json',
-                    },
-                    body: JSON.stringify({ phone, email })
-                });
+            // Simulate API delay
+            setTimeout(() => {
+                const newUser = {
+                    id: Date.now(),
+                    phone: phone,
+                    email: email || null,
+                    registeredAt: new Date().toISOString()
+                };
+
+                appState.registeredUsers.push(newUser);
+                localStorage.setItem('userRegisteredPhone', phone);
                 
-                const result = await response.json();
+                document.getElementById('userStatus').style.display = 'block';
+                addNotification(`✅ Registration successful! Phone: ${phone}${email ? ', Email: ' + email : ''}`, 'success');
                 
-                if (result.success) {
-                    isRegistered = true;
-                    document.getElementById('userStatus').style.display = 'block';
-                    addNotification(`✅ ${result.message} Phone: ${phone}${email ? ', Email: ' + email : ''}`, 'success');
-                    
-                    // Clear form
-                    document.getElementById('phone').value = '';
-                    document.getElementById('email').value = '';
-                    
-                    // Update button text
-                    registerBtn.textContent = '✅ Registered!';
-                } else {
-                    addNotification('❌ Registration failed!', 'error');
-                    registerBtn.textContent = '🔔 Get Notifications';
-                }
-            } catch (error) {
-                console.error('Registration error:', error);
-                addNotification('❌ Network error! Please check your connection.', 'error');
-                registerBtn.textContent = '🔔 Get Notifications';
-            } finally {
+                // Clear form
+                document.getElementById('phone').value = '';
+                document.getElementById('email').value = '';
+                
+                // Update button and stats
+                registerBtn.textContent = '✅ Registered!';
+                updateStats(appState.registeredUsers.length, new Date());
+                
+                // Save data
+                saveData();
+                
                 registerBtn.classList.remove('loading');
                 registerBtn.disabled = false;
-                if (!isRegistered) {
-                    registerBtn.textContent = '🔔 Get Notifications';
-                }
-            }
+            }, 1000);
         }
-        
-        // Simulate train approaching (calls server endpoint)
-        async function simulateTrainApproaching() {
-            if (!isConnected) {
-                addNotification('Cannot simulate - server is not connected!', 'error');
-                return;
-            }
+
+        // Simulate train approaching
+        function simulateTrainApproaching() {
+            updateGateStatus('CLOSED');
+            addNotification('🚂 SIMULATION: Train approaching in 5km! Gate closing for safety.', 'warning');
             
-            try {
-                const response = await fetch('/api/simulate/train-approaching', {
-                    method: 'POST'
-                });
-                const result = await response.json();
-                
-                if (result.success) {
-                    addNotification('🚂 Simulation triggered: Train approaching scenario', 'warning');
-                } else {
-                    addNotification('❌ Failed to trigger simulation', 'error');
+            // Simulate sending notifications to registered users
+            appState.registeredUsers.forEach(user => {
+                console.log(`📱 [DEMO] SMS to ${user.phone}: ALERT - Train approaching level crossing!`);
+                if (user.email) {
+                    console.log(`📧 [DEMO] Email to ${user.email}: Train Alert - Level Crossing`);
                 }
-            } catch (error) {
-                addNotification('❌ Failed to simulate train approaching', 'error');
-                console.error('Simulation error:', error);
+            });
+
+            if (appState.registeredUsers.length > 0) {
+                addNotification(`📱 ${appState.registeredUsers.length} notification(s) sent to registered users`, 'success');
             }
+
+            updateStats(appState.registeredUsers.length, new Date());
         }
-        
-        // Simulate train passed (calls server endpoint)
-        async function simulateTrainPassed() {
-            if (!isConnected) {
-                addNotification('Cannot simulate - server is not connected!', 'error');
-                return;
-            }
+
+        // Simulate train passed
+        function simulateTrainPassed() {
+            updateGateStatus('OPEN');
+            addNotification('✅ SIMULATION: Train has passed! Gate opening - safe to cross.', 'success');
             
-            try {
-                const response = await fetch('/api/simulate/train-passed', {
-                    method: 'POST'
-                });
-                const result = await response.json();
-                
-                if (result.success) {
-                    addNotification('✅ Simulation triggered: Train passed scenario', 'success');
-                } else {
-                    addNotification('❌ Failed to trigger simulation', 'error');
+            // Simulate sending notifications to registered users
+            appState.registeredUsers.forEach(user => {
+                console.log(`📱 [DEMO] SMS to ${user.phone}: ALL CLEAR - Crossing is now safe!`);
+                if (user.email) {
+                    console.log(`📧 [DEMO] Email to ${user.email}: All Clear - Level Crossing Safe`);
                 }
-            } catch (error) {
-                addNotification('❌ Failed to simulate train passed', 'error');
-                console.error('Simulation error:', error);
+            });
+
+            if (appState.registeredUsers.length > 0) {
+                addNotification(`📱 ${appState.registeredUsers.length} notification(s) sent to registered users`, 'success');
             }
+
+            updateStats(appState.registeredUsers.length, new Date());
         }
-        
-        // Refresh status from server
-        async function refreshStatus() {
-            await checkServerConnection();
-            if (isConnected) {
-                addNotification('🔄 Status refreshed from server', 'info');
-            }
+
+        // Refresh status
+        function refreshStatus() {
+            updateStats(appState.registeredUsers.length, new Date());
+            addNotification('🔄 Status refreshed - Demo system running normally', 'info');
         }
-        
-        // Clear local notifications
+
+        // Clear notifications
         function clearNotifications() {
             const notifications = document.getElementById('notifications');
-            notifications.innerHTML = `<div class="notification">
-                <strong>📋 System Status:</strong> Notifications cleared - Ready for new alerts
+            notifications.innerHTML = `<div class="notification success">
+                <strong>📋 System Status:</strong> Notifications cleared - Demo ready for new events
             </div>`;
+            appState.notifications = [];
             addNotification('🗑️ Local notifications cleared', 'info');
         }
-        
-        // Poll server for updates
-        async function pollForUpdates() {
-            if (!isConnected) return;
-            
-            try {
-                const response = await fetch('/api/notifications');
-                const data = await response.json();
-                
-                if (response.ok) {
-                    // Update gate status if changed
-                    if (data.gateStatus !== gateStatus) {
-                        updateGateStatus(data.gateStatus);
-                        const message = data.gateStatus === 'CLOSED' 
-                            ? '🚨 ALERT: Gate status changed to CLOSED!'
-                            : '✅ CLEAR: Gate status changed to OPEN!';
-                        addNotification(message, data.gateStatus === 'CLOSED' ? 'warning' : 'success');
-                    }
-                    
-                    updateStats(null, new Date());
-                }
-            } catch (error) {
-                // Silently handle polling errors to avoid spam
-                console.error('Polling error:', error);
-                if (isConnected) {
-                    isConnected = false;
-                    updateConnectionStatus(false);
-                    addNotification('🔴 Lost connection to server', 'error');
-                }
+
+        // Auto-save data periodically
+        setInterval(() => {
+            if (appState.registeredUsers.length > 0) {
+                saveData();
             }
-        }
-        
-        // Start polling for real-time updates
-        function startPolling() {
-            // Poll every 3 seconds for real-time updates
-            pollInterval = setInterval(pollForUpdates, 3000);
-            
-            // Check connection every 10 seconds
-            setInterval(() => {
-                if (!isConnected) {
-                    checkServerConnection();
-                }
-            }, 10000);
-        }
-        
-        // Cleanup on page unload
-        window.onbeforeunload = function() {
-            if (pollInterval) {
-                clearInterval(pollInterval);
-            }
-        };
+        }, 30000); // Save every 30 seconds if there are users
     </script>
 </body>
 </html>
